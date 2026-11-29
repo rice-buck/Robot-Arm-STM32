@@ -46,16 +46,21 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-uint8_t rxData;              // Holds the incoming byte
-uint8_t mg_low_angle = 90;
-uint8_t mg_mid_angle = 90;
-uint8_t mg_high_angle = 90;
+uint32_t home_pos = 1500; // Home angle for all servos (in microseconds)
 
-uint8_t sg_low_angle = 90;
-uint8_t sg_mid_angle = 90;
-uint8_t sg_high_angle = 90;
-//uint8_t rxBuffer[50];        // Optional: Stores a full string buffer
-//uint8_t rxIndex = 0;         // Optional: Tracks position in the string
+uint32_t mg_low_pos = 0;
+uint32_t mg_mid_pos = 0;
+uint32_t mg_high_pos = 0;
+
+uint32_t sg_low_pos = 0;
+uint32_t sg_mid_pos = 0;
+uint32_t sg_high_pos = 0;
+
+uint8_t rx_byte;
+volatile uint8_t key_pressed = 0;
+uint32_t joint_channel_selected = 0; // Variable to track the selected joint
+TIM_HandleTypeDef *selected_joint_timer = NULL; // Variable to track the selected timer
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -73,17 +78,22 @@ int __io_putchar(int ch){
 }
 
 
-uint32_t Set_Servo_Angle(TIM_HandleTypeDef *timer, uint32_t CHANNEL, uint8_t angle){
-			//ARR = 8400 - 1
-			//CRR sets angle
-			//convert angle to CRR
-			//we know 0 degrees = 500usec and 180 = 2500usec
-      //each tick is 2.38us 
-			uint32_t pulse_length = 210 + (angle * (1050 - 210) / 180);
-			__HAL_TIM_SET_COMPARE(timer, CHANNEL, pulse_length);
+uint32_t Set_Servo_Angle(TIM_HandleTypeDef *timer, uint32_t CHANNEL, uint32_t useconds){
+			//0 degrees = 500usec and 180 = 2500usec
+      //each tick is 1us 
+			__HAL_TIM_SET_COMPARE(timer, CHANNEL, useconds);
 
-			return pulse_length;
+			return useconds;
 		}
+
+void home_all_servos() {
+    Set_Servo_Angle(&htim1, TIM_CHANNEL_1, home_pos);
+    Set_Servo_Angle(&htim1, TIM_CHANNEL_2, home_pos);
+    Set_Servo_Angle(&htim1, TIM_CHANNEL_3, home_pos);
+    Set_Servo_Angle(&htim3, TIM_CHANNEL_1, home_pos);
+    Set_Servo_Angle(&htim3, TIM_CHANNEL_2, home_pos);
+    Set_Servo_Angle(&htim3, TIM_CHANNEL_3, home_pos);
+}
 /* USER CODE END 0 */
 
 /**
@@ -92,7 +102,8 @@ uint32_t Set_Servo_Angle(TIM_HandleTypeDef *timer, uint32_t CHANNEL, uint8_t ang
   */
 int main(void)
 {
-   /* USER CODE BEGIN 1 */
+
+  /* USER CODE BEGIN 1 */
 
   /* USER CODE END 1 */
 
@@ -126,15 +137,10 @@ int main(void)
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3);
 
-  HAL_UART_Receive_IT(&huart2, &rxData, 1);
+  HAL_UART_Receive_IT(&huart2, &rx_byte, 1);
 
   //set all angles to 90 degrees
-  Set_Servo_Angle(&htim1, TIM_CHANNEL_1, mg_low_angle);
-  Set_Servo_Angle(&htim1, TIM_CHANNEL_2, mg_mid_angle);
-  Set_Servo_Angle(&htim1, TIM_CHANNEL_3, mg_high_angle);
-  Set_Servo_Angle(&htim3, TIM_CHANNEL_1, sg_low_angle);
-  Set_Servo_Angle(&htim3, TIM_CHANNEL_2, sg_mid_angle);
-  Set_Servo_Angle(&htim3, TIM_CHANNEL_3, sg_high_angle);
+  home_all_servos();
 
   /* USER CODE END 2 */
 
@@ -142,12 +148,110 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* USER CODE END WHILE */
-    // Set_Servo_Angle(&htim1, TIM_CHANNEL_1, mg_low_angle);
-    // Set_Servo_Angle(&htim1, TIM_CHANNEL_2, mg_mid_angle);
-    // Set_Servo_Angle(&htim1, TIM_CHANNEL_3, mg_high_angle);
+    mg_low_pos = __HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_1);
+    mg_mid_pos = __HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_2);
+    mg_high_pos = __HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_3);
+
+    sg_low_pos = __HAL_TIM_GET_COMPARE(&htim3, TIM_CHANNEL_1);
+    sg_mid_pos = __HAL_TIM_GET_COMPARE(&htim3, TIM_CHANNEL_2);
+    sg_high_pos = __HAL_TIM_GET_COMPARE(&htim3, TIM_CHANNEL_3);
+    
+  if (key_pressed)
+      {
+          key_pressed = 0; // Reset flag
+
+            //key 1-6 to select joint
+            //w/s to increase/decrease angle +10/-10us
+            //e/d to increase/decrease angle +1/-1us
+            //c to center all servos to home position
+            //p print current angles of all servos
+
+          switch (rx_byte)
+          {
+            case '1':
+                // Select joint 1
+                joint_channel_selected = TIM_CHANNEL_1;
+                selected_joint_timer = &htim1;
+                printf("Selected joint 1\n");
+                break;
+            case '2':
+                // Select joint 2
+                joint_channel_selected = TIM_CHANNEL_2;
+                selected_joint_timer = &htim1;
+                printf("Selected joint 2\n");
+                break;
+            case '3':
+                // Select joint 3
+                joint_channel_selected = TIM_CHANNEL_3;
+                selected_joint_timer = &htim1;
+                printf("Selected joint 3\n");
+                break;
+            case '4':
+                // Select joint 4
+                joint_channel_selected = TIM_CHANNEL_1;
+                selected_joint_timer = &htim1;
+                printf("Selected joint 4\n");
+                break;
+            case '5':
+                // Select joint 5
+                joint_channel_selected = TIM_CHANNEL_2;
+                selected_joint_timer = &htim3;
+                printf("Selected joint 5\n");
+                break;
+            case '6':
+                // Select joint 6
+                joint_channel_selected = TIM_CHANNEL_3;
+                selected_joint_timer = &htim3;
+                printf("Selected joint 6\n");
+                break;
+            case 'w':
+                // Increase angle by 10us
+                if (selected_joint_timer != NULL) {
+                    Set_Servo_Angle(selected_joint_timer, joint_channel_selected, current_angle += 10);
+                    printf("Increased angle by 10us\n");
+                }
+                break;
+            case 's':
+                // Decrease angle by 10us 
+                if (selected_joint_timer != NULL) {
+
+                      Set_Servo_Angle(selected_joint_timer, joint_channel_selected, current_angle -= 10);
+                      printf("Decreased angle by 10us\n");
+                  }
+                break;
+            case 'e':
+                // Increase angle by 1us
+                if (selected_joint_timer != NULL) {
+                    Set_Servo_Angle(selected_joint_timer, joint_channel_selected, current_angle += 1);
+                    printf("Increased angle by 1us\n");
+                }
+                break;
+            case 'd':
+                // Decrease angle by 1us
+                if (selected_joint_timer != NULL) {
+                    Set_Servo_Angle(selected_joint_timer, joint_channel_selected, current_angle -= 1);
+                    printf("Decreased angle by 1us\n");
+                }
+                break;
+            case 'c':
+                // Center all servos to home position 
+                home_all_servos();
+                printf("Centered all servos to home position\n");
+                break;
+            case 'p':
+                // Print current angles of all servos
+                printf("Current angles:\n");
+                printf("Joint 1: %lu us\n", (unsigned long)__HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_1));
+                printf("Joint 2: %lu us\n", (unsigned long)__HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_2));
+                printf("Joint 3: %lu us\n", (unsigned long)__HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_3));
+                printf("Joint 4: %lu us\n", (unsigned long)__HAL_TIM_GET_COMPARE(&htim3, TIM_CHANNEL_1));
+                printf("Joint 5: %lu us\n", (unsigned long)__HAL_TIM_GET_COMPARE(&htim3, TIM_CHANNEL_2));
+                printf("Joint 6: %lu us\n", (unsigned long)__HAL_TIM_GET_COMPARE(&htim3, TIM_CHANNEL_3));
+          }
+      }
     /* USER CODE BEGIN 3 */
   }
+  /* USER CODE END WHILE */
   /* USER CODE END 3 */
 }
 
@@ -200,140 +304,13 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-    // Check if the interrupt came from the correct UART peripheral
-    if (huart->Instance == USART2)
+    if (huart->Instance == USART2) // Verify which UART triggered
     {
-    		// --- PROCESS YOUR COMMAND HERE ---
-            // (e.g., if rxBuffer equals "LED_ON", turn on a pin)
-    		switch (rxData) {
-
-          uint32_t pulse_length_ticks;
-          uint32_t pulse_length_us;
-
-    			case 'z':
-    				if(mg_low_angle >= 0 && mg_low_angle < 180)
-    				{
-    					pulse_length_ticks = Set_Servo_Angle(&htim1, TIM_CHANNEL_1, ++mg_low_angle);
-              pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-    					printf("mg_low_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", mg_low_angle, pulse_length_ticks, pulse_length_us);
-    				}
-    				break;
-
-    			case 'x':
-    				if(mg_low_angle > 0 && mg_low_angle <= 180)
-    				{
-    					pulse_length_ticks = Set_Servo_Angle(&htim1, TIM_CHANNEL_1, --mg_low_angle);
-              pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-    					printf("mg_low_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", mg_low_angle, pulse_length_ticks, pulse_length_us);
-    				}
-					break;
-
-				case 'a':
-					if(mg_mid_angle >= 0 && mg_mid_angle < 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim1, TIM_CHANNEL_2, ++mg_mid_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("mg_mid_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", mg_mid_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 's':
-					if(mg_mid_angle > 0 && mg_mid_angle <= 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim1, TIM_CHANNEL_2, --mg_mid_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("mg_mid_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", mg_mid_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'q':
-					if(mg_high_angle >= 0 && mg_high_angle < 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim1, TIM_CHANNEL_3, ++mg_high_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("mg_high_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", mg_high_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'w':
-					if(mg_high_angle > 0 && mg_high_angle <= 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim1, TIM_CHANNEL_3, --mg_high_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("mg_high_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", mg_high_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-				case 'n':
-					if(sg_low_angle >= 0 && sg_low_angle < 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim3, TIM_CHANNEL_1, ++sg_low_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("sg_low_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", sg_low_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'm':
-					if(sg_low_angle > 0 && sg_low_angle <= 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim3, TIM_CHANNEL_1, --sg_low_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("sg_low_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", sg_low_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'k':
-					if(sg_mid_angle >= 0 && sg_mid_angle < 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim3, TIM_CHANNEL_2, ++sg_mid_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("sg_mid_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", sg_mid_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'l':
-					if(sg_mid_angle > 0 && sg_mid_angle <= 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim3, TIM_CHANNEL_2, --sg_mid_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("sg_mid_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", sg_mid_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'o':
-					if(sg_high_angle >= 0 && sg_high_angle < 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim3, TIM_CHANNEL_3, ++sg_high_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("sg_high_angle: %d  pulse_length: %lu    pulse_length_us: %lu\n", sg_high_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-				case 'p':
-					if(sg_high_angle > 0 && sg_high_angle <= 180)
-					{
-						pulse_length_ticks = Set_Servo_Angle(&htim3, TIM_CHANNEL_3, --sg_high_angle);
-            pulse_length_us = pulse_length_ticks * 2.38; // Convert ticks to microseconds
-						printf("sg_high_angle: %d   pulse_length: %lu    pulse_length_us: %lu\n", sg_high_angle, pulse_length_ticks, pulse_length_us);
-					}
-					break;
-
-        case 'h':
-        //home all servos to 90 degrees
-          Set_Servo_Angle(&htim1, TIM_CHANNEL_1, mg_low_angle = 90);
-          Set_Servo_Angle(&htim1, TIM_CHANNEL_2, mg_mid_angle = 90);
-          Set_Servo_Angle(&htim1, TIM_CHANNEL_3, mg_high_angle = 90);
-          Set_Servo_Angle(&htim3, TIM_CHANNEL_1, sg_low_angle = 90);
-          Set_Servo_Angle(&htim3, TIM_CHANNEL_2, sg_mid_angle = 90);
-          Set_Servo_Angle(&htim3, TIM_CHANNEL_3, sg_high_angle = 90);
-          printf("All servos homed to 90 degrees\n"); 
-          
-    		}
-        
-
-        // CRITICAL: Re-enable the interrupt so it listens for the NEXT character
-        HAL_UART_Receive_IT(&huart2, &rxData, 1);
+        key_pressed = 1; // Notify main loop
+        HAL_UART_Receive_IT(&huart2, &rx_byte, 1); // Re-arm for next byte
     }
 }
+
 /* USER CODE END 4 */
 
 /**
